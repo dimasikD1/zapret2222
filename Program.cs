@@ -61,7 +61,7 @@ sealed class MainForm : Form
         L("СТРАТЕГИИ",18,15,180,20,left,8,muted,true); countLabel=L("0",290,14,24,20,left,8,muted);
         search.Location=new Point(14,47); search.Size=new Size(306,34); search.BackColor=panel2; search.ForeColor=Color.White; search.BorderStyle=BorderStyle.FixedSingle; search.PlaceholderText="⌕  Поиск по стратегиям"; search.TextChanged+=(_,_)=>FilterStrategies(); left.Controls.Add(search);
         strategies.Location=new Point(14,89); strategies.Size=new Size(306,Math.Max(200,left.Height-142)); strategies.Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right; strategies.BackColor=panel; strategies.ForeColor=Color.Gainsboro; strategies.BorderStyle=BorderStyle.None; strategies.Font=new Font("Segoe UI",9); strategies.SelectedIndexChanged+=(_,_)=>SelectStrategy(); left.Controls.Add(strategies);
-        B("ϟ  Подобрать стратегию",55,left.Height-42,225,30,left,()=>{ if(strategies.Items.Count>0) strategies.SelectedIndex=0; else AddLog("Нет BAT-файлов в папке strategies.",true); });
+        B("ϟ  Подобрать стратегию",55,left.Height-42,225,30,left,()=>{ if(strategies.Items.Count>0) strategies.SelectedIndex=0; else AddLog("Нет BAT-файлов в корне выбранного пакета Flowseal.",true); });
 
         var right=Card(362,48,Width-374,86,this); right.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
         var dot=L("●",20,24,18,24,right,14,muted); statusLabel=L("Нет стратегий",43,20,430,28,right,15,Color.White,true); selectedLabel=L("Выберите стратегию из списка слева",44,50,500,20,right,9,muted);
@@ -88,14 +88,22 @@ sealed class MainForm : Form
 
     void DetectFlowsealRoot()
     {
-        var candidates = new List<string> { root };
-        var parent = Directory.GetParent(root)?.FullName;
-        if (parent != null) candidates.Add(parent);
-        foreach (var d in Directory.GetDirectories(root)) candidates.Add(d);
-        if (parent != null) foreach (var d in Directory.GetDirectories(parent)) candidates.Add(d);
-        flowsealRoot = candidates.FirstOrDefault(d => File.Exists(Path.Combine(d, "service.bat")) &&
-            File.Exists(Path.Combine(d, "bin", "winws2.exe"))) ?? root;
-        AddLog("Папка Flowseal: " + flowsealRoot);
+        // Проверяем папку приложения и несколько родительских каталогов:
+        // EXE может лежать как внутри Flowseal, так и рядом с его папкой.
+        var current = new DirectoryInfo(root);
+        for (int i = 0; current != null && i < 5; i++, current = current.Parent)
+        {
+            if (File.Exists(Path.Combine(current.FullName, "service.bat")) &&
+                File.Exists(Path.Combine(current.FullName, "bin", "winws2.exe")))
+            {
+                flowsealRoot = current.FullName;
+                AddLog("Папка Flowseal найдена: " + flowsealRoot);
+                return;
+            }
+        }
+
+        flowsealRoot = root;
+        AddLog("Папка Flowseal автоматически не найдена. Выберите её кнопкой «Папка».", true);
     }
 
     void ChooseFlowsealFolder()
@@ -111,11 +119,13 @@ sealed class MainForm : Form
 
     IEnumerable<string> StrategyFiles()
     {
-        var files = new List<string>();
-        files.AddRange(Directory.GetFiles(flowsealRoot, "*.bat", SearchOption.TopDirectoryOnly));
-        var strategyDir = Path.Combine(flowsealRoot, "strategies");
-        if (Directory.Exists(strategyDir)) files.AddRange(Directory.GetFiles(strategyDir, "*.bat", SearchOption.TopDirectoryOnly));
-        return files.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase);
+        // В официальном Flowseal BAT-стратегии находятся в корне пакета.
+        // Не сканируем подпапки: BAT из них получает другой %~dp0 и теряет
+        // относительные пути к service.bat, bin, lua и lists.
+        if (!Directory.Exists(flowsealRoot)) return Enumerable.Empty<string>();
+        return Directory.GetFiles(flowsealRoot, "*.bat", SearchOption.TopDirectoryOnly)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase);
     }
 
     void ScanStrategies()
@@ -123,7 +133,7 @@ sealed class MainForm : Form
         strategies.Items.Clear();
         foreach (var f in StrategyFiles()) strategies.Items.Add(f);
         countLabel.Text = strategies.Items.Count.ToString();
-        if (strategies.Items.Count == 0) AddLog("BAT-файлы не найдены в корне Flowseal или папке strategies.", true);
+        if (strategies.Items.Count == 0) AddLog("BAT-файлы не найдены в корне Flowseal.", true);
         else AddLog($"Найдено стратегий: {strategies.Items.Count}");
     }
     void FilterStrategies()
@@ -164,7 +174,7 @@ sealed class MainForm : Form
         {
             AddLog("Не хватает компонентов Flowseal:", true);
             foreach (var f in missing) AddLog("  " + f, true);
-            AddLog("Выберите корневую папку полного пакета Flowseal 2.0.0.", true);
+            AddLog("Выберите корневую папку полного пакета Flowseal 2.0.0 (в ней должны быть service.bat и папка bin).", true);
             return;
         }
         try
