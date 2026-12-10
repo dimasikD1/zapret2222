@@ -1,0 +1,52 @@
+name: Build and publish Windows release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish self-contained Windows x64 app
+        run: dotnet publish ZapretGUI.csproj -c Release -r win-x64 --self-contained true -o publish /p:PublishSingleFile=true /p:IncludeNativeLibrariesForSelfExtract=true
+
+      - name: Package release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item publish/ZapretGUI.exe release/ZapretGUI.exe
+          if (Test-Path README.txt) { Copy-Item README.txt release/README.txt }
+          Compress-Archive -Path release/* -DestinationPath ZapretGUI-Windows-x64.zip -Force
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: ZapretGUI Desktop v1.0.0
+          body: |
+            Первый публичный релиз ZapretGUI Desktop.
+
+            **Сборка:** Windows x64, .NET 8, self-contained.
+            
+            **Установка:** скачайте ZIP, распакуйте и запустите ZapretGUI.exe. Полный пакет Flowseal 2.0.0 предоставляется отдельно — приложение его не включает.
+            
+            Для работы стратегий выберите корневую папку Flowseal, содержащую service.bat и папку bin.
+          files: ZapretGUI-Windows-x64.zip
+          draft: false
+          prerelease: true
+          generate_release_notes: true
+          fail_on_unmatched_files: true
